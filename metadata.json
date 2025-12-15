@@ -1,0 +1,5 @@
+{
+  "name": "Gemini RSS Insight",
+  "description": "An intelligent RSS reader that uses Gemini to filter, categorize, and tag news based on your personal standards.",
+  "requestFramePermissions": []
+}
