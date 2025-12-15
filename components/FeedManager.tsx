@@ -5,9 +5,10 @@ import { searchFeedsWithGemini } from '../services/geminiService';
 interface FeedManagerProps {
   feeds: FeedSource[];
   setFeeds: React.Dispatch<React.SetStateAction<FeedSource[]>>;
+  apiKey: string;
 }
 
-export const FeedManager: React.FC<FeedManagerProps> = ({ feeds, setFeeds }) => {
+export const FeedManager: React.FC<FeedManagerProps> = ({ feeds, setFeeds, apiKey }) => {
   const [newUrl, setNewUrl] = useState('');
   const [searchTopic, setSearchTopic] = useState('');
   const [isSearching, setIsSearching] = useState(false);
@@ -33,8 +34,14 @@ export const FeedManager: React.FC<FeedManagerProps> = ({ feeds, setFeeds }) => 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!searchTopic) return;
+    
+    if (!apiKey) {
+      alert("Please configure your API Key in settings first.");
+      return;
+    }
+
     setIsSearching(true);
-    const results = await searchFeedsWithGemini(searchTopic);
+    const results = await searchFeedsWithGemini(searchTopic, apiKey);
     setSearchResults(results);
     setIsSearching(false);
   };

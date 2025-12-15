@@ -3,6 +3,7 @@ import { FeedManager } from './components/FeedManager';
 import { StandardsManager } from './components/StandardsManager';
 import { Dashboard } from './components/Dashboard';
 import { FeedbackHistory } from './components/FeedbackHistory';
+import { ConfigManager } from './components/ConfigManager';
 import { FeedSource, FilterStandard, ProcessedItem, ProcessingStatus, FeedbackItem, FeedbackType } from './types';
 import { fetchAllFeeds } from './services/rssService';
 import { processFeedWithGemini, analyzeFeedback } from './services/geminiService';
@@ -35,6 +36,15 @@ export default function App() {
     return saved ? JSON.parse(saved) : [];
   });
 
+  // Config State
+  const [apiKey, setApiKey] = useState<string>(() => {
+    return localStorage.getItem('gemini_api_key') || "";
+  });
+  
+  const [model, setModel] = useState<string>(() => {
+    return localStorage.getItem('gemini_model') || "gemini-2.5-flash";
+  });
+
   const [items, setItems] = useState<ProcessedItem[]>([]);
   const [status, setStatus] = useState<ProcessingStatus>('idle');
   const [showSettings, setShowSettings] = useState(false);
@@ -54,13 +64,24 @@ export default function App() {
     localStorage.setItem('rss_feedback', JSON.stringify(feedbackHistory));
   }, [feedbackHistory]);
 
+  useEffect(() => {
+    localStorage.setItem('gemini_api_key', apiKey);
+  }, [apiKey]);
+
+  useEffect(() => {
+    localStorage.setItem('gemini_model', model);
+  }, [model]);
+
+  // Derived effective key (use local state or env var)
+  const effectiveApiKey = apiKey || process.env.API_KEY || "";
+
   const refreshFeed = async () => {
     if (feeds.length === 0) return;
     
     // 1. Analyze Feedback first if we have enough
     if (feedbackHistory.length > 5) {
       setStatus('analyzing_feedback');
-      const newSuggestions = await analyzeFeedback(feedbackHistory, standards);
+      const newSuggestions = await analyzeFeedback(feedbackHistory, standards, effectiveApiKey, model);
       // Filter out duplicates
       const uniqueSuggestions = newSuggestions.filter(s => !standards.some(std => std.text === s));
       setSuggestions(uniqueSuggestions);
@@ -78,7 +99,7 @@ export default function App() {
 
     // 3. Process with Gemini
     setStatus('processing_gemini');
-    const processed = await processFeedWithGemini(rssItems, standards);
+    const processed = await processFeedWithGemini(rssItems, standards, effectiveApiKey, model);
     
     setItems(processed);
     setStatus('complete');
@@ -176,7 +197,7 @@ export default function App() {
         {/* Settings Panel (Collapsible) */}
         {showSettings && (
           <div className="animate-in fade-in slide-in-from-top-4 duration-300">
-            <div className="flex justify-end mb-4">
+            <div className="flex justify-end mb-4 gap-2">
               <button
                 onClick={() => setShowFeedbackModal(true)}
                 className="text-sm flex items-center gap-1 text-slate-500 hover:text-blue-600"
@@ -187,8 +208,20 @@ export default function App() {
                 View Feedback History
               </button>
             </div>
+            
+            <ConfigManager 
+              apiKey={apiKey} 
+              setApiKey={setApiKey} 
+              model={model} 
+              setModel={setModel} 
+            />
+            
             <div className="grid md:grid-cols-2 gap-6">
-              <FeedManager feeds={feeds} setFeeds={setFeeds} />
+              <FeedManager 
+                feeds={feeds} 
+                setFeeds={setFeeds} 
+                apiKey={effectiveApiKey}
+              />
               <StandardsManager standards={standards} setStandards={setStandards} />
             </div>
             <div className="h-px bg-slate-200 my-8" />
@@ -228,10 +261,10 @@ export default function App() {
         )}
 
         {/* Check API Key */}
-        {!process.env.API_KEY ? (
+        {!effectiveApiKey ? (
           <div className="bg-red-50 border border-red-200 text-red-700 p-6 rounded-xl text-center">
             <p className="font-semibold">API Key Not Found</p>
-            <p className="text-sm mt-1">Please configure <code>process.env.API_KEY</code> to use Gemini features.</p>
+            <p className="text-sm mt-1">Please open Settings (top right) to configure your Gemini API Key.</p>
           </div>
         ) : (
           <Dashboard 
