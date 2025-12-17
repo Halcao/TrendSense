@@ -1,26 +1,31 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { RSSItem, ProcessedItem, FilterStandard, FeedbackItem } from '../types';
 
+const getClient = (userKey?: string) => {
+  const key = userKey || process.env.API_KEY;
+  if (!key) return null;
+  return new GoogleGenAI({ apiKey: key });
+};
+
 /**
  * Filter and categorize RSS items.
- * Now returns ALL items, marked with `isRelevant` boolean.
  */
 export const processFeedWithGemini = async (
   items: RSSItem[],
   standards: FilterStandard[],
-  apiKey: string,
-  model: string
+  model: string,
+  userApiKey?: string
 ): Promise<ProcessedItem[]> => {
   if (items.length === 0) return [];
-  if (!apiKey) {
+  
+  const ai = getClient(userApiKey);
+  if (!ai) {
     console.error("API Key missing");
     return [];
   }
   
   const itemsToProcess = items.slice(0, 30); // Limit for demo
   const activeStandards = standards.filter(s => s.active).map(s => s.text).join("; ");
-
-  const ai = new GoogleGenAI({ apiKey });
 
   const prompt = `
     You are a personal news editor. 
@@ -39,7 +44,7 @@ export const processFeedWithGemini = async (
 
   try {
     const response = await ai.models.generateContent({
-      model: model || "gemini-2.5-flash",
+      model: model || "gemini-2.5-flash-lite",
       contents: prompt,
       config: {
         responseMimeType: "application/json",
@@ -90,16 +95,13 @@ export const processFeedWithGemini = async (
 /**
  * Discovery feature
  */
-export const searchFeedsWithGemini = async (topic: string, apiKey: string): Promise<{ title: string, url: string }[]> => {
-  if (!apiKey) return [];
-
-  const ai = new GoogleGenAI({ apiKey });
+export const searchFeedsWithGemini = async (topic: string, userApiKey?: string): Promise<{ title: string, url: string }[]> => {
+  const ai = getClient(userApiKey);
+  if (!ai) return [];
   
   try {
-    // Search typically works best with Flash or Pro. Using a flash model for speed unless specified otherwise in future.
-    // We can default to gemini-2.5-flash for search tools as it's efficient.
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-2.5-flash-lite",
       contents: `Find 3-5 high quality, active RSS feed URLs for the topic: "${topic}". Return ONLY a raw JSON array of objects with "title" and "url" properties.`,
       config: {
         tools: [{ googleSearch: {} }],
@@ -123,16 +125,14 @@ export const searchFeedsWithGemini = async (topic: string, apiKey: string): Prom
 export const analyzeFeedback = async (
   feedback: FeedbackItem[],
   currentStandards: FilterStandard[],
-  apiKey: string,
-  model: string
+  model: string,
+  userApiKey?: string
 ): Promise<string[]> => {
   // Threshold: Don't analyze unless we have at least 5 interactions to avoid noise
-  if (feedback.length < 5 || !apiKey) {
-    console.log("Not enough feedback for analysis yet or missing API key.");
-    return [];
-  }
+  if (feedback.length < 5) return [];
 
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = getClient(userApiKey);
+  if (!ai) return [];
 
   // Group feedback
   const likes = feedback.filter(f => f.type === 'like' || f.type === 'recover_hidden');
@@ -168,7 +168,7 @@ export const analyzeFeedback = async (
 
   try {
     const response = await ai.models.generateContent({
-      model: model || "gemini-2.5-flash",
+      model: model || "gemini-2.5-flash-lite",
       contents: prompt,
       config: {
         responseMimeType: "application/json",

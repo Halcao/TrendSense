@@ -1,15 +1,15 @@
 import React from 'react';
 
 interface ConfigManagerProps {
-  apiKey: string;
-  setApiKey: (key: string) => void;
   model: string;
   setModel: (model: string) => void;
+  apiKey: string;
+  setApiKey: (key: string) => void;
 }
 
-export const ConfigManager: React.FC<ConfigManagerProps> = ({ apiKey, setApiKey, model, setModel }) => {
+export const ConfigManager: React.FC<ConfigManagerProps> = ({ model, setModel, apiKey, setApiKey }) => {
   const models = [
-    { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash (Recommended)' },
+    { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash (Recommended)' },
     { id: 'gemini-3-pro-preview', name: 'Gemini 3 Pro Preview' },
     { id: 'gemini-2.0-flash-exp', name: 'Gemini 2.0 Flash Experimental' },
   ];
@@ -26,17 +26,15 @@ export const ConfigManager: React.FC<ConfigManagerProps> = ({ apiKey, setApiKey,
       
       <div className="space-y-4">
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Gemini API Key</label>
+          <label className="block text-sm font-medium text-slate-700 mb-1">Google Gemini API Key</label>
           <input
             type="password"
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value)}
-            placeholder="AIzaSy..."
-            className="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono text-sm"
+            placeholder="Enter your API key (overrides system default)"
+            className="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
           />
-          <p className="text-xs text-slate-400 mt-1">
-            Your key is stored locally in your browser. Get one at <a href="https://aistudio.google.com/" target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">Google AI Studio</a>.
-          </p>
+          <p className="text-xs text-slate-500 mt-1">Stored locally in your browser. Leave empty to use system default.</p>
         </div>
 
         <div>

@@ -37,12 +37,12 @@ export default function App() {
   });
 
   // Config State
-  const [apiKey, setApiKey] = useState<string>(() => {
-    return localStorage.getItem('gemini_api_key') || "";
+  const [model, setModel] = useState<string>(() => {
+    return localStorage.getItem('gemini_model') || "gemini-2.5-flash-lite";
   });
   
-  const [model, setModel] = useState<string>(() => {
-    return localStorage.getItem('gemini_model') || "gemini-2.5-flash";
+  const [apiKey, setApiKey] = useState<string>(() => {
+    return localStorage.getItem('gemini_api_key') || "";
   });
 
   const [items, setItems] = useState<ProcessedItem[]>([]);
@@ -65,15 +65,12 @@ export default function App() {
   }, [feedbackHistory]);
 
   useEffect(() => {
-    localStorage.setItem('gemini_api_key', apiKey);
-  }, [apiKey]);
-
-  useEffect(() => {
     localStorage.setItem('gemini_model', model);
   }, [model]);
 
-  // Derived effective key (use local state or env var)
-  const effectiveApiKey = apiKey || process.env.API_KEY || "";
+  useEffect(() => {
+    localStorage.setItem('gemini_api_key', apiKey);
+  }, [apiKey]);
 
   const refreshFeed = async () => {
     if (feeds.length === 0) return;
@@ -81,7 +78,7 @@ export default function App() {
     // 1. Analyze Feedback first if we have enough
     if (feedbackHistory.length > 5) {
       setStatus('analyzing_feedback');
-      const newSuggestions = await analyzeFeedback(feedbackHistory, standards, effectiveApiKey, model);
+      const newSuggestions = await analyzeFeedback(feedbackHistory, standards, model, apiKey);
       // Filter out duplicates
       const uniqueSuggestions = newSuggestions.filter(s => !standards.some(std => std.text === s));
       setSuggestions(uniqueSuggestions);
@@ -99,7 +96,7 @@ export default function App() {
 
     // 3. Process with Gemini
     setStatus('processing_gemini');
-    const processed = await processFeedWithGemini(rssItems, standards, effectiveApiKey, model);
+    const processed = await processFeedWithGemini(rssItems, standards, model, apiKey);
     
     setItems(processed);
     setStatus('complete');
@@ -210,17 +207,17 @@ export default function App() {
             </div>
             
             <ConfigManager 
-              apiKey={apiKey} 
-              setApiKey={setApiKey} 
               model={model} 
               setModel={setModel} 
+              apiKey={apiKey}
+              setApiKey={setApiKey}
             />
             
             <div className="grid md:grid-cols-2 gap-6">
               <FeedManager 
                 feeds={feeds} 
                 setFeeds={setFeeds} 
-                apiKey={effectiveApiKey}
+                apiKey={apiKey}
               />
               <StandardsManager standards={standards} setStandards={setStandards} />
             </div>
@@ -260,21 +257,13 @@ export default function App() {
           </div>
         )}
 
-        {/* Check API Key */}
-        {!effectiveApiKey ? (
-          <div className="bg-red-50 border border-red-200 text-red-700 p-6 rounded-xl text-center">
-            <p className="font-semibold">API Key Not Found</p>
-            <p className="text-sm mt-1">Please open Settings (top right) to configure your Gemini API Key.</p>
-          </div>
-        ) : (
-          <Dashboard 
-            items={items} 
-            status={status} 
-            refresh={refreshFeed} 
-            onFeedback={handleFeedback}
-            feedbackHistory={feedbackHistory}
-          />
-        )}
+        <Dashboard 
+          items={items} 
+          status={status} 
+          refresh={refreshFeed} 
+          onFeedback={handleFeedback}
+          feedbackHistory={feedbackHistory}
+        />
       </main>
 
       {showFeedbackModal && (

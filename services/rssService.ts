@@ -3,18 +3,18 @@ import { RSSItem, FeedSource } from '../types';
 export const fetchRSSFeed = async (source: FeedSource): Promise<RSSItem[]> => {
   // Array of proxies to try in order
   const proxyStrategies = [
-    // Strategy 1: AllOrigins Raw (returns string)
+    // Strategy 1: CorsProxy.io (Fast and reliable)
     async (url: string) => {
-      const res = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`);
+      const res = await fetch(`/.netlify/functions/rss?url=${encodeURIComponent(url)}`)
       if (!res.ok) throw new Error(`Network response was not ok: ${res.statusText}`);
       return res.text();
     },
-    // Strategy 2: CorsProxy.io (returns string)
-    async (url: string) => {
-      const res = await fetch(`https://corsproxy.io/?${encodeURIComponent(url)}`);
-      if (!res.ok) throw new Error(`Network response was not ok: ${res.statusText}`);
-      return res.text();
-    }
+    // // Strategy 2: CodeTabs (Fallback)
+    // async (url: string) => {
+    //   const res = await fetch(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`);
+    //   if (!res.ok) throw new Error(`Network response was not ok: ${res.statusText}`);
+    //   return res.text();
+    // }
   ];
 
   for (const strategy of proxyStrategies) {
@@ -22,7 +22,7 @@ export const fetchRSSFeed = async (source: FeedSource): Promise<RSSItem[]> => {
       const xmlContent = await strategy(source.url);
       
       // Basic check if content looks like XML
-      if (!xmlContent || (!xmlContent.includes('<rss') && !xmlContent.includes('<feed') && !xmlContent.includes('<rdf'))) {
+      if (!xmlContent || (!xmlContent.includes('<rss') && !xmlContent.includes('<feed') && !xmlContent.includes('<rdf') && !xmlContent.includes('<?xml'))) {
         throw new Error('Invalid XML content');
       }
 

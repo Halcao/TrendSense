@@ -62,6 +62,27 @@ export const Dashboard: React.FC<DashboardProps> = ({ items, status, refresh, on
           )}
         </button>
       </div>
+      
+      {status === 'error' && (
+        <div className="p-4 bg-red-50 border border-red-200 rounded-xl flex items-start gap-3">
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-red-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+          </svg>
+          <div>
+            <h3 className="font-semibold text-red-800">Failed to fetch RSS feeds</h3>
+            <p className="text-sm text-red-700 mt-1">
+              This is often due to CORS restrictions on specific feed URLs in this environment, or the proxy service is busy. 
+              You can try removing problematic feeds or trying again later.
+            </p>
+            <button 
+              onClick={refresh}
+              className="mt-2 text-sm font-semibold text-red-700 hover:text-red-900 underline"
+            >
+              Try Again
+            </button>
+          </div>
+        </div>
+      )}
 
       {status === 'processing_gemini' && (
         <div className="p-8 text-center bg-white rounded-xl shadow-sm border border-blue-100 animate-pulse">
@@ -83,7 +104,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ items, status, refresh, on
         </div>
       )}
 
-      {Object.entries(groupedVisible).map(([category, catItems]) => (
+      {Object.entries(groupedVisible).map(([category, catItems]: [string, ProcessedItem[]]) => (
         <div key={category} className="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
           <div className="bg-slate-50 px-6 py-3 border-b border-slate-100 flex justify-between items-center">
             <h3 className="font-bold text-slate-700 uppercase tracking-wide text-sm">{category}</h3>
