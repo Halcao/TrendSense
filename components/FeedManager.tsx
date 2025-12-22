@@ -1,3 +1,4 @@
+
 import React, { useState } from 'react';
 import { FeedSource } from '../types';
 import { searchFeedsWithGemini } from '../services/geminiService';
@@ -36,6 +37,7 @@ export const FeedManager: React.FC<FeedManagerProps> = ({ feeds, setFeeds, apiKe
     if (!searchTopic) return;
 
     setIsSearching(true);
+    // Pass the custom API key to the search service
     const results = await searchFeedsWithGemini(searchTopic, apiKey);
     setSearchResults(results);
     setIsSearching(false);

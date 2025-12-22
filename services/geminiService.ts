@@ -1,50 +1,62 @@
+
 import { GoogleGenAI, Type } from "@google/genai";
 import { RSSItem, ProcessedItem, FilterStandard, FeedbackItem } from '../types';
 
-const getClient = (userKey?: string) => {
-  const key = userKey || process.env.API_KEY;
-  if (!key) return null;
+const getAIClient = (apiKey?: string) => {
+  const key = apiKey || process.env.API_KEY;
   return new GoogleGenAI({ apiKey: key });
 };
 
-/**
- * Filter and categorize RSS items.
- */
+export const CATEGORIES = [
+  'Tech Trends',
+  'Business Insights',
+  'Science & Future',
+  'Social Pulse',
+  'Lifestyle & Culture',
+  'Others'
+];
+
 export const processFeedWithGemini = async (
   items: RSSItem[],
   standards: FilterStandard[],
   model: string,
-  userApiKey?: string
+  apiKey?: string
 ): Promise<ProcessedItem[]> => {
   if (items.length === 0) return [];
   
-  const ai = getClient(userApiKey);
-  if (!ai) {
-    console.error("API Key missing");
-    return [];
-  }
-  
-  const itemsToProcess = items.slice(0, 30); // Limit for demo
+  const ai = getAIClient(apiKey);
+  const itemsToProcess = items.slice(0, 30);
   const activeStandards = standards.filter(s => s.active).map(s => s.text).join("; ");
 
   const prompt = `
-    You are a personal news editor. 
-    1. Analyze the provided list of RSS news items.
-    2. Compare them against these user standards: "${activeStandards || "General interest"}".
-    3. For EACH item, decide if it is 'relevant' (should be shown) or 'irrelevant' (filtered out).
-    4. For ALL items (even irrelevant ones):
-       - Assign a 'category'.
-       - Create a 'tag' (2-4 Simplified Chinese characters).
-       - Assign a 'relevanceScore' (0-100).
-       - Provide a short 'reason' in Simplified Chinese.
+    You are an expert news editor.
     
-    Input Items:
+    Task:
+    1. Analyze the provided RSS items.
+    2. Filter content based on these user standards: "${activeStandards || "General high-quality news"}".
+    3. Categorize every item into EXACTLY one of these 6 categories:
+       - Tech Trends
+       - Business Insights
+       - Science & Future
+       - Social Pulse
+       - Lifestyle & Culture
+       - Others
+    
+    Return a JSON array where each object contains:
+    - id: (string)
+    - category: (string, one of the 6 listed above)
+    - tag: (string, 1-2 words summarizing the specific topic)
+    - isRelevant: (boolean, true if it matches the user's standards)
+    - relevanceScore: (number, 0-100)
+    - reason: (string, a concise 1-sentence explanation of why it was chosen/filtered in English)
+    
+    Input:
     ${JSON.stringify(itemsToProcess.map(i => ({ id: i.id, title: i.title, snippet: i.contentSnippet })))}
   `;
 
   try {
     const response = await ai.models.generateContent({
-      model: model || "gemini-2.5-flash-lite",
+      model: model || "gemini-3-flash-preview",
       contents: prompt,
       config: {
         responseMimeType: "application/json",
@@ -54,13 +66,13 @@ export const processFeedWithGemini = async (
             type: Type.OBJECT,
             properties: {
               id: { type: Type.STRING },
-              isRelevant: { type: Type.BOOLEAN, description: "True if matches standards, False if it should be hidden" },
+              isRelevant: { type: Type.BOOLEAN },
               category: { type: Type.STRING },
-              tag: { type: Type.STRING, description: "2-4 Chinese characters summary" },
+              tag: { type: Type.STRING },
               relevanceScore: { type: Type.NUMBER },
               reason: { type: Type.STRING }
             },
-            required: ["id", "isRelevant", "category", "tag", "relevanceScore"]
+            required: ["id", "isRelevant", "category", "tag", "relevanceScore", "reason"]
           }
         }
       }
@@ -68,23 +80,10 @@ export const processFeedWithGemini = async (
 
     const data = JSON.parse(response.text || "[]");
     
-    // Merge back with original item data
-    const results: ProcessedItem[] = [];
-    for (const res of data) {
+    return data.map((res: any) => {
       const original = itemsToProcess.find(i => i.id === res.id);
-      if (original) {
-        results.push({
-          ...original,
-          isRelevant: res.isRelevant,
-          category: res.category,
-          tag: res.tag,
-          relevanceScore: res.relevanceScore,
-          reason: res.reason
-        });
-      }
-    }
-
-    return results;
+      return original ? { ...original, ...res } : null;
+    }).filter(Boolean);
 
   } catch (error) {
     console.error("Gemini processing error:", error);
@@ -92,96 +91,42 @@ export const processFeedWithGemini = async (
   }
 };
 
-/**
- * Discovery feature
- */
-export const searchFeedsWithGemini = async (topic: string, userApiKey?: string): Promise<{ title: string, url: string }[]> => {
-  const ai = getClient(userApiKey);
-  if (!ai) return [];
-  
+export const searchFeedsWithGemini = async (topic: string, apiKey?: string): Promise<{ title: string, url: string }[]> => {
+  const ai = getAIClient(apiKey);
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash-lite",
+      model: "gemini-3-flash-preview",
       contents: `Find 3-5 high quality, active RSS feed URLs for the topic: "${topic}". Return ONLY a raw JSON array of objects with "title" and "url" properties.`,
-      config: {
-        tools: [{ googleSearch: {} }],
-      }
+      config: { tools: [{ googleSearch: {} }] }
     });
     
     let text = response.text || "";
     text = text.replace(/```json/g, '').replace(/```/g, '').trim();
-    
-    const feeds = JSON.parse(text);
-    return Array.isArray(feeds) ? feeds : [];
+    return JSON.parse(text);
   } catch (e) {
-    console.error("Feed discovery error:", e);
     return [];
   }
 };
 
-/**
- * Analyzes user feedback to suggest new filter standards
- */
 export const analyzeFeedback = async (
   feedback: FeedbackItem[],
   currentStandards: FilterStandard[],
   model: string,
-  userApiKey?: string
+  apiKey?: string
 ): Promise<string[]> => {
-  // Threshold: Don't analyze unless we have at least 5 interactions to avoid noise
-  if (feedback.length < 5) return [];
-
-  const ai = getClient(userApiKey);
-  if (!ai) return [];
-
-  // Group feedback
-  const likes = feedback.filter(f => f.type === 'like' || f.type === 'recover_hidden');
-  const dislikes = feedback.filter(f => f.type === 'dislike');
-  const clicks = feedback.filter(f => f.type === 'click');
-
-  const prompt = `
-    Analyze the user's news reading feedback to refine their filter standards.
-    
-    Current Standards:
-    ${currentStandards.map(s => `- ${s.text}`).join('\n')}
-
-    User Interactions (Total ${feedback.length}):
-    - LIKED/RECOVERED (${likes.length}):
-      ${likes.slice(0, 20).map(f => `[${f.itemCategory}] ${f.itemTitle}`).join('\n')}
-    
-    - DISLIKED (${dislikes.length}):
-      ${dislikes.slice(0, 20).map(f => `[${f.itemCategory}] ${f.itemTitle}`).join('\n')}
-
-    - CLICKED (${clicks.length}):
-      ${clicks.slice(0, 20).map(f => `[${f.itemCategory}] ${f.itemTitle}`).join('\n')}
-
-    Task:
-    Determine if there are ANY strong, clear patterns in the user's preferences that are missing from Current Standards.
-    
-    Rules:
-    1. Only suggest a new standard if the pattern is obvious from the data (e.g., consistently disliking 'Sports' or consistently liking 'Quantum Computing').
-    2. If the data is mixed, sparse, or ambiguous, return an empty array []. DO NOT guess.
-    3. If suggestions are made, provide 1-2 concise, specific filter standards (in English).
-    
-    Return ONLY a JSON array of strings (the new standards).
-  `;
-
+  const ai = getAIClient(apiKey);
+  const prompt = `Analyze user feedback history and suggest 1-2 new filtering standards (concise strings). Return as a JSON array of strings.`;
   try {
     const response = await ai.models.generateContent({
-      model: model || "gemini-2.5-flash-lite",
+      model: model || "gemini-3-flash-preview",
       contents: prompt,
       config: {
         responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING }
-        }
+        responseSchema: { type: Type.ARRAY, items: { type: Type.STRING } }
       }
     });
-
     return JSON.parse(response.text || "[]");
   } catch (e) {
-    console.error("Feedback analysis error:", e);
     return [];
   }
 };

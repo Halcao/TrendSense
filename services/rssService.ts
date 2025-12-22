@@ -1,102 +1,98 @@
+
 import { RSSItem, FeedSource } from '../types';
 
 export const fetchRSSFeed = async (source: FeedSource): Promise<RSSItem[]> => {
-  // Array of proxies to try in order
   const proxyStrategies = [
-    // Strategy 1: CorsProxy.io (Fast and reliable)
+    // Strategy 1: rss2json API (Very reliable for CORS)
     async (url: string) => {
-      const res = await fetch(`/.netlify/functions/rss?url=${encodeURIComponent(url)}`)
-      if (!res.ok) throw new Error(`Network response was not ok: ${res.statusText}`);
-      return res.text();
+      const res = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(url)}`);
+      if (!res.ok) throw new Error(`rss2json failed: ${res.statusText}`);
+      const data = await res.json();
+      if (data.status !== 'ok') throw new Error(data.message || 'rss2json returned error status');
+      
+      return data.items.map((item: any) => ({
+        id: item.guid || item.link,
+        sourceId: source.id,
+        title: item.title,
+        link: item.link,
+        pubDate: item.pubDate,
+        contentSnippet: item.description?.replace(/<[^>]*>?/gm, '').slice(0, 300) || "",
+        isoDate: new Date(item.pubDate).toISOString()
+      }));
     },
-    // // Strategy 2: CodeTabs (Fallback)
-    // async (url: string) => {
-    //   const res = await fetch(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`);
-    //   if (!res.ok) throw new Error(`Network response was not ok: ${res.statusText}`);
-    //   return res.text();
-    // }
+    // Strategy 2: CorsProxy.io (Direct XML parsing)
+    async (url: string) => {
+      const res = await fetch(`https://corsproxy.io/?${encodeURIComponent(url)}`);
+      if (!res.ok) throw new Error(`CorsProxy failed: ${res.statusText}`);
+      const xmlContent = await res.text();
+      return parseXML(xmlContent, source.id);
+    },
+    // Strategy 3: CodeTabs (Fallback)
+    async (url: string) => {
+      const res = await fetch(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`);
+      if (!res.ok) throw new Error(`CodeTabs failed: ${res.statusText}`);
+      const xmlContent = await res.text();
+      return parseXML(xmlContent, source.id);
+    }
   ];
 
   for (const strategy of proxyStrategies) {
     try {
-      const xmlContent = await strategy(source.url);
-      
-      // Basic check if content looks like XML
-      if (!xmlContent || (!xmlContent.includes('<rss') && !xmlContent.includes('<feed') && !xmlContent.includes('<rdf') && !xmlContent.includes('<?xml'))) {
-        throw new Error('Invalid XML content');
-      }
-
-      const parser = new DOMParser();
-      const xmlDoc = parser.parseFromString(xmlContent, "text/xml");
-      
-      const parseError = xmlDoc.querySelector('parsererror');
-      if (parseError) {
-        throw new Error('XML Parsing Error');
-      }
-      
-      // Handle both RSS <item> and Atom <entry>
-      const items = Array.from(xmlDoc.querySelectorAll("item, entry"));
-      
-      if (items.length === 0) {
-          // If no items found, maybe parsing failed or empty feed, try next proxy
-          throw new Error('No items found in feed');
-      }
-
-      return items.map((item) => {
-        const title = item.querySelector("title")?.textContent || "Untitled";
-        
-        // Link handling (Atom uses href attribute, RSS uses text content)
-        const linkNode = item.querySelector("link");
-        const link = linkNode?.textContent || linkNode?.getAttribute('href') || "";
-        
-        const guid = item.querySelector("guid, id")?.textContent || link;
-        
-        const pubDate = item.querySelector("pubDate, published, updated")?.textContent || "";
-        
-        const descriptionNode = item.querySelector("description, summary, content");
-        const description = descriptionNode?.textContent || "";
-        
-        // Basic cleanup of description for snippet
-        const tempDiv = document.createElement("div");
-        tempDiv.innerHTML = description;
-        const contentSnippet = (tempDiv.textContent || tempDiv.innerText || "").trim().slice(0, 300);
-
-        let isoDate = new Date().toISOString();
-        try {
-            if (pubDate) {
-                const dateObj = new Date(pubDate);
-                if (!isNaN(dateObj.getTime())) {
-                    isoDate = dateObj.toISOString();
-                }
-            }
-        } catch (e) {
-            // keep default date
-        }
-
-        return {
-          id: guid,
-          sourceId: source.id,
-          title,
-          link,
-          pubDate,
-          contentSnippet: contentSnippet + (contentSnippet.length >= 300 ? '...' : ''),
-          isoDate
-        };
-      });
+      return await strategy(source.url);
     } catch (error) {
       console.warn(`Strategy failed for ${source.url}:`, error);
-      // Continue to next strategy
     }
   }
 
-  console.error(`All fetch strategies failed for ${source.url}`);
   return [];
 };
 
-export const fetchAllFeeds = async (sources: FeedSource[]): Promise<RSSItem[]> => {
-  const promises = sources.map(source => fetchRSSFeed(source));
-  const results = await Promise.all(promises);
-  // Flatten array
+function parseXML(xmlContent: string, sourceId: string): RSSItem[] {
+  if (!xmlContent || (!xmlContent.includes('<rss') && !xmlContent.includes('<feed'))) {
+    throw new Error('Invalid XML');
+  }
+
+  const parser = new DOMParser();
+  const xmlDoc = parser.parseFromString(xmlContent, "text/xml");
+  const items = Array.from(xmlDoc.querySelectorAll("item, entry"));
+  
+  return items.map((item) => {
+    const title = item.querySelector("title")?.textContent || "Untitled";
+    const linkNode = item.querySelector("link");
+    const link = linkNode?.textContent || linkNode?.getAttribute('href') || "";
+    const guid = item.querySelector("guid, id")?.textContent || link;
+    const pubDate = item.querySelector("pubDate, published, updated")?.textContent || "";
+    const descriptionNode = item.querySelector("description, summary, content");
+    const description = descriptionNode?.textContent || "";
+    
+    const tempDiv = document.createElement("div");
+    tempDiv.innerHTML = description;
+    const contentSnippet = (tempDiv.textContent || tempDiv.innerText || "").trim().slice(0, 300);
+
+    return {
+      id: guid,
+      sourceId,
+      title,
+      link,
+      pubDate,
+      contentSnippet: contentSnippet + (contentSnippet.length >= 300 ? '...' : ''),
+      isoDate: pubDate ? new Date(pubDate).toISOString() : new Date().toISOString()
+    };
+  });
+}
+
+export const fetchAllFeedsWithProgress = async (
+  sources: FeedSource[], 
+  onProgress: (feedTitle: string) => void
+): Promise<RSSItem[]> => {
+  const results: RSSItem[][] = [];
+  
+  for (const source of sources) {
+    onProgress(source.title);
+    const feedItems = await fetchRSSFeed(source);
+    results.push(feedItems);
+  }
+  
   return results.flat().sort((a, b) => {
     return new Date(b.isoDate || 0).getTime() - new Date(a.isoDate || 0).getTime();
   });
